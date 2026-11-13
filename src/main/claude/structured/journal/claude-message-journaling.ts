@@ -141,7 +141,7 @@ export function journalClaudeMessage(
       ? ctx.streamedBlocks.reconcile(envelope)?.identity
       : null) ?? claudeMessageIdentity(envelope)
   ctx.streamedText.forget(agentJournalItemKey(identity))
-  const thinking = ctx.streamedThinking.finalize(outputEnvelope, observedAt)
+  const thinkingBlocks = ctx.streamedThinking.finalize(outputEnvelope, observedAt)
   if (body) {
     // Open before appending so backward scans include the turn's first output.
     ctx.turn.ensureOpen(message, source, observedAt)
@@ -157,6 +157,15 @@ export function journalClaudeMessage(
     ctx.turn.ensureOpen(message, source, observedAt)
     ctx.sink.appendItem(identity, stopHookFeedback, {
       ...stamp(identity, stopHookFeedback),
+      lifecycle: true
+    })
+    changed = true
+  }
+  for (const thinking of thinkingBlocks) {
+    ctx.turn.ensureOpen(message, source, observedAt)
+    ctx.sink.appendItem(thinking.identity, thinking.body, {
+      ...stamp(thinking.identity, thinking.body),
+      ...(thinking.startedAt === undefined ? {} : { observedAt: thinking.startedAt }),
       lifecycle: true
     })
     changed = true
@@ -202,16 +211,6 @@ export function journalClaudeMessage(
       )
     }
     ctx.tools.delete(result.toolUseId)
-    changed = true
-  }
-  if (thinking) {
-    ctx.turn.ensureOpen(message, source, observedAt)
-    // Preserve this terminal write under pressure so the thinking row cannot stay open.
-    ctx.sink.appendItem(thinking.identity, thinking.body, {
-      ...stamp(thinking.identity, thinking.body),
-      ...(thinking.startedAt === undefined ? {} : { observedAt: thinking.startedAt }),
-      lifecycle: true
-    })
     changed = true
   }
   changed =
