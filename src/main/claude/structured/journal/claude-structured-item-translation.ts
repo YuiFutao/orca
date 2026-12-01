@@ -14,6 +14,7 @@ export type ClaudeMessageEnvelope = {
   /** Messages API id shared by every frame of one streamed assistant message. */
   messageId: string | null
   parentToolUseId: string | null
+  narrationBlockIndexes?: number[]
   isInjectedUserTurn?: boolean
 }
 
@@ -40,6 +41,7 @@ export function readClaudeMessageEnvelope(
   const sessionId = claudeText(frame.session_id)
   const uuid = claudeText(frame.uuid)
   const role = message?.role
+  const narration = frame.narration_block_indexes
   const isInjectedUserTurn =
     frame.type === 'user' &&
     (frame.isMeta === true || frame.isSynthetic === true || frame.isCompactSummary === true)
@@ -51,7 +53,12 @@ export function readClaudeMessageEnvelope(
         content: messageContent(message?.content),
         isInjectedUserTurn,
         messageId: claudeText(message?.id),
-        parentToolUseId: claudeText(frame.parent_tool_use_id)
+        parentToolUseId: claudeText(frame.parent_tool_use_id),
+        ...(role === 'assistant' &&
+        Array.isArray(narration) &&
+        narration.every((index) => Number.isSafeInteger(index) && index >= 0)
+          ? { narrationBlockIndexes: narration }
+          : {})
       }
     : null
 }

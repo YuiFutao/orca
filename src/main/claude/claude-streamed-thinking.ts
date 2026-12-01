@@ -8,7 +8,10 @@ import {
 } from '../native-chat/agent-session-journal/journal-reasoning-row'
 import type { AgentSessionDeltaCoalescerDeps } from '../native-chat/agent-session-wire/agent-session-delta-coalescer'
 import type { StructuredAgentSessionEventSink } from '../native-chat/agent-session-wire/structured-agent-session-event-sink'
-import { createClaudeStreamedBlockRegistry } from './claude-streamed-block-identity'
+import {
+  claudeSourceBlockId,
+  createClaudeStreamedBlockRegistry
+} from './claude-streamed-block-identity'
 import {
   createClaudeStreamedTextCheckpoints,
   type ClaudeStreamedBlockEnd
@@ -106,28 +109,42 @@ export function createClaudeStreamedThinking(deps: {
       return true
     },
     /** Close the streamed row if present; only streaming gives us an observed end time. */
-    finalize: (
-      envelope: ClaudeMessageEnvelope,
-      observedAt: number
-    ): ClaudeReasoningFinal | null => {
-      if (!envelope.content.some((part) => claudeRecord(part)?.type === 'thinking')) {
-        return null
+    finalize: (envelope: ClaudeMessageEnvelope, observedAt: number): ClaudeReasoningFinal[] => {
+      const finals: ClaudeReasoningFinal[] = []
+      for (const [index, part] of envelope.content.entries()) {
+        if (claudeRecord(part)?.type !== 'thinking') {
+          continue
+        }
+        const streamed = blocks.reconcile(envelope)
+        const identity =
+          streamed?.identity ??
+          claudeThinkingIdentity(
+            envelope.sessionId,
+            envelope.content.length === 1
+              ? envelope.uuid
+              : envelope.messageId
+                ? claudeSourceBlockId(envelope.messageId, index)
+                : `${envelope.uuid}:${index}`
+          )
+        const key = agentJournalItemKey(identity)
+        const finalText = claudeThinkingText({ ...envelope, content: [part] })
+        // A textless final frame still closes its streamed row.
+        const text = finalText ?? checkpoints.latest(key) ?? ''
+        checkpoints.forget(key)
+        open.delete(key)
+        const body = journalReasoningBody(
+          text,
+          endedJournalReasoning(streamed ? observedAt : undefined)
+        )
+        if (body) {
+          // Only the CLI's explicit narration marker promotes thinking to visible prose.
+          if (finalText?.trim() && envelope.narrationBlockIndexes?.includes(index)) {
+            body.role = 'assistant'
+          }
+          finals.push({ identity, body, ...(streamed ? { startedAt: streamed.startedAt } : {}) })
+        }
       }
-      const streamed = blocks.reconcile(envelope)
-      const identity =
-        streamed?.identity ?? claudeThinkingIdentity(envelope.sessionId, envelope.uuid)
-      const key = agentJournalItemKey(identity)
-      // A textless final frame still closes its streamed row.
-      const text = claudeThinkingText(envelope) ?? checkpoints.latest(key) ?? ''
-      checkpoints.forget(key)
-      open.delete(key)
-      const body = journalReasoningBody(
-        text,
-        endedJournalReasoning(streamed ? observedAt : undefined)
-      )
-      return body
-        ? { identity, body, ...(streamed ? { startedAt: streamed.startedAt } : {}) }
-        : null
+      return finals
     },
     finishOpen: (completedAt: number): void => {
       finish({ completedAt })

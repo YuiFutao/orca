@@ -53,6 +53,82 @@ function reasoning(text: string, lifecycle: Record<string, unknown>): AgentJourn
 afterEach(() => vi.useRealTimers())
 
 describe('structured Claude reasoning', () => {
+  it('promotes explicitly marked streamed narration on the same row before a question', () => {
+    const { rows, stream, frame, translator } = setup()
+    stream('start', { type: 'message_start', message: { id: 'message-1' } })
+    stream('narration-start', {
+      type: 'content_block_start',
+      index: 1,
+      content_block: { type: 'thinking', thinking: '' }
+    })
+    stream('narration-delta', {
+      type: 'content_block_delta',
+      index: 1,
+      delta: {
+        type: 'thinking_delta',
+        thinking: 'The change is ready. Choose whether to apply it.'
+      }
+    })
+    translator.flush()
+    frame({
+      type: 'assistant',
+      uuid: 'narration-final',
+      narration_block_indexes: [0],
+      message: {
+        id: 'message-1',
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'The change is ready. Choose whether to apply it.' },
+          { type: 'tool_use', id: 'question', name: 'AskUserQuestion', input: {} }
+        ]
+      }
+    })
+    expect([...rows.values()]).toEqual([
+      {
+        kind: 'message',
+        role: 'assistant',
+        blocks: [{ type: 'text', text: 'The change is ready. Choose whether to apply it.' }],
+        state: 'completed',
+        completedAt: expect.any(Number)
+      },
+      {
+        kind: 'tool-call',
+        name: 'AskUserQuestion',
+        callId: 'question',
+        input: {},
+        state: 'running'
+      }
+    ])
+    translator.dispose()
+  })
+
+  it('keeps unmarked reasoning separate from narration in the same final frame', () => {
+    const { rows, frame, translator } = setup()
+    frame({
+      type: 'assistant',
+      uuid: 'mixed-final',
+      narration_block_indexes: [1],
+      message: {
+        id: 'message-1',
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'Checking the options.' },
+          { type: 'thinking', thinking: 'Choose an option below.' }
+        ]
+      }
+    })
+    expect([...rows.values()]).toEqual([
+      reasoning('Checking the options.', { state: 'completed' }),
+      {
+        kind: 'message',
+        role: 'assistant',
+        blocks: [{ type: 'text', text: 'Choose an option below.' }],
+        state: 'completed'
+      }
+    ])
+    translator.dispose()
+  })
+
   it.each(['', ' ', '\n\t'])('omits blank final thinking %j', (thinking) => {
     const { rows, final, translator } = setup()
     final('final-only', [{ type: 'thinking', thinking }])
