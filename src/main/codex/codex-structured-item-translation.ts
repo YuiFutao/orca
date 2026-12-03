@@ -40,7 +40,15 @@ export function codexMessageBlocks(item: CodexThreadItem): NativeChatBlock[] {
       ? (readString(item, 'text') ?? readTextContent(item, 'content'))
       : readString(item, 'text')
   if (text !== null) {
-    return [{ type: 'text', text }]
+    return [
+      {
+        type: 'text',
+        text,
+        ...(item.type === 'agentMessage' && item.phase === 'final_answer'
+          ? { presentation: 'final-answer' }
+          : {})
+      }
+    ]
   }
   const content = item.content
   if (!Array.isArray(content)) {
@@ -268,17 +276,19 @@ export function codexItemBody(item: CodexThreadItem): AgentJournalItemBody | nul
   return codexJournalItem(item).body
 }
 
-export function codexStreamingMessageBody(text: string): AgentJournalItemBody {
+export function codexStreamingMessageBody(text: string, phase?: unknown): AgentJournalItemBody {
   return {
     kind: 'message',
     role: 'assistant',
-    blocks: [{ type: 'text', text }]
+    blocks: [
+      { type: 'text', text, ...(phase === 'final_answer' ? { presentation: 'final-answer' } : {}) }
+    ]
   }
 }
 
 export function codexStreamingJournalItem(item: CodexThreadItem, text: string): CodexJournalItem {
   if (item.type === 'agentMessage') {
-    return { body: codexStreamingMessageBody(text), handled: true }
+    return { body: codexStreamingMessageBody(text, item.phase), handled: true }
   }
   if (item.type === 'reasoning') {
     return { body: journalReasoningBody(text), handled: true }

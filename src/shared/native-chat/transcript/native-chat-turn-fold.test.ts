@@ -35,6 +35,20 @@ const SETTLED = new Set(['turn-1'])
 const NONE = new Set<string>()
 
 describe('nativeChatTurnAnswerRows', () => {
+  it('keeps each explicit answer through multiple Stop-hook continuations without requiring hook notices', () => {
+    const rows = [
+      row({ role: 'user' }),
+      row(),
+      row({ answersTurn: true }),
+      row({ rendersProse: false }),
+      row({ answersTurn: true }),
+      row()
+    ]
+    const result = nativeChatTurnFold({ rows, settledTurnKeys: SETTLED, expandedTurnKeys: NONE })
+    expect([...result.foldedRows]).toEqual([1, 3])
+    expect([...nativeChatTurnAnswerRows(rows)].sort()).toEqual([2, 4, 5])
+  })
+
   it('ignores reasoning and system rows, which are never the agent answering', () => {
     const rows = [row({ role: 'user' }), row(), row({ role: 'reasoning' }), row({ role: 'system' })]
     expect([...nativeChatTurnAnswerRows(rows)]).toEqual([1])

@@ -32,6 +32,7 @@ export type NativeChatTurnFoldRow = {
   explainsTurn: boolean
   /** A Stop hook sent the agent back after it answered, so the prose before this row is an answer too. */
   sendsBack: boolean
+  answersTurn?: boolean
 }
 
 /** How the fold reads a transcript row, with the same derivation the row renders from. */
@@ -73,7 +74,11 @@ export function nativeChatTurnFoldRow(
     sendsBack: message.blocks.some(
       (block) =>
         block.type === 'text' && block.presentation === AGENT_SESSION_HOOK_SENT_BACK_PRESENTATION
-    )
+    ),
+    ...(message.role === 'assistant' &&
+    message.blocks.some((block) => block.type === 'text' && block.presentation === 'final-answer')
+      ? { answersTurn: true }
+      : {})
   }
 }
 
@@ -108,6 +113,9 @@ export function nativeChatTurnAnswerRows(
       row.rendersProse &&
       (row.role === 'assistant' || (row.role === 'system' && row.reportsFailure))
     if (isCandidate) {
+      if (row.answersTurn) {
+        answers.add(index)
+      }
       latest.set(row.turnKey, index)
     }
   }
