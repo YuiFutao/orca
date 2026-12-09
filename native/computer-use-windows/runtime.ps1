@@ -862,9 +862,9 @@ function Invoke-OrcaWindowPatternActivation($RootElement) {
 }
 
 # Brings only the target window to the front; returns $null once it is the foreground window, otherwise why not.
-function Restore-OrcaWindow([IntPtr]$Handle, $RootElement) {
+function Restore-OrcaWindow([IntPtr]$Handle, $RootElement, $FocusElement = $null) {
     if ([OrcaDesktopWin32]::IsWindowCloaked($Handle)) {
-        return "it is on another virtual desktop, and raising it would switch the user's desktop"
+        return "Windows has cloaked it, possibly on another virtual desktop, so Orca will not raise it"
     }
     # Why: SW_RESTORE also un-maximizes, which moves the frame the agent targeted.
     if ([OrcaDesktopWin32]::IsIconic($Handle)) {
@@ -876,6 +876,10 @@ function Restore-OrcaWindow([IntPtr]$Handle, $RootElement) {
     if (Wait-OrcaWindowFocused $Handle 250) { return $null }
     Invoke-OrcaWindowPatternActivation $RootElement
     if (Wait-OrcaWindowFocused $Handle 250) { return $null }
+    if ($null -ne $FocusElement) {
+        try { $FocusElement.SetFocus() } catch {}
+        if (Wait-OrcaWindowFocused $Handle 250) { return $null }
+    }
     [void][OrcaDesktopWin32]::SetForegroundWindow($Handle)
     if (Wait-OrcaWindowFocused $Handle 250) { return $null }
     "Windows refused to bring it to the front"
@@ -917,9 +921,32 @@ function Assert-OrcaKeyboardFocus([IntPtr]$WindowHandle, $Operation, $RestoreFai
     throw (New-OrcaForegroundRefusal $Process "$verb sends keys, which go only to the window in front" $alternative "takes the user's keyboard")
 }
 
-# Raises the target for real mouse input, then returns its frame read after the raise (restoring moves it).
-function Restore-OrcaPointerWindow($Process, [IntPtr]$WindowHandle, $RootElement) {
-    $failure = Restore-OrcaWindow $WindowHandle $RootElement
+function Find-OrcaPointerFocusElement($RootElement, $Point) {
+    if ($null -eq $Point) { return $null }
+    $condition = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsKeyboardFocusableProperty, $true)),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsEnabledProperty, $true))
+    )
+    $best = $null
+    $area = [double]::PositiveInfinity
+    try {
+        foreach ($candidate in $RootElement.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)) {
+            $bounds = $candidate.Current.BoundingRectangle
+            if ($candidate.Current.IsOffscreen -or $bounds.IsEmpty -or $Point.x -lt $bounds.Left -or $Point.x -ge $bounds.Right -or $Point.y -lt $bounds.Top -or $Point.y -ge $bounds.Bottom) { continue }
+            $candidateArea = $bounds.Width * $bounds.Height
+            if ($candidateArea -lt $area) {
+                $best = $candidate
+                $area = $candidateArea
+            }
+        }
+    } catch {}
+    $best
+}
+
+# Raises only the target, then reads its frame again because restoring can move it.
+function Restore-OrcaPointerWindow($Process, [IntPtr]$WindowHandle, $RootElement, $FocusPoint = $null) {
+    $focusElement = if (-not (Test-OrcaWindowFocused $WindowHandle)) { Find-OrcaPointerFocusElement $RootElement $FocusPoint } else { $null }
+    $failure = Restore-OrcaWindow $WindowHandle $RootElement $focusElement
     if ($null -ne $failure) {
         throw "window_not_focused: restoreWindow was requested but $(Get-OrcaAppName $Process) did not come to the front ($failure); no pointer input was sent"
     }
@@ -1918,7 +1945,7 @@ function Invoke-OrcaNativeButtonClick($Element, $Process) {
 
 # False only when the element offers none of these patterns; a pattern that fails is an error, never a cue for a real click.
 function Invoke-OrcaPrimaryAction($Element, $Index, $Process) {
-    if (Invoke-OrcaNativeButtonClick $Element $Process) { return $true }
+    if (Invoke-OrcaNativeButtonClick $Element $Process) { return "nativeButtonClick" }
     foreach ($pattern in @(
         [Windows.Automation.InvokePattern]::Pattern,
         [Windows.Automation.SelectionItemPattern]::Pattern,
@@ -1931,7 +1958,8 @@ function Invoke-OrcaPrimaryAction($Element, $Index, $Process) {
             if ($pattern -eq [Windows.Automation.InvokePattern]::Pattern) { $instance.Invoke() }
             elseif ($pattern -eq [Windows.Automation.SelectionItemPattern]::Pattern) { $instance.Select() }
             else { $instance.Toggle() }
-            return $true
+            if ($pattern -eq [Windows.Automation.SelectionItemPattern]::Pattern) { return "Select" }
+            return $name
         } catch {
             # Why: PowerShell wraps exceptions from method calls, so match the provider's own exception.
             $failure = $_.Exception.GetBaseException()
@@ -1942,6 +1970,16 @@ function Invoke-OrcaPrimaryAction($Element, $Index, $Process) {
         }
     }
     $false
+}
+
+function Get-OrcaSelectionVerification($Element) {
+    try {
+        $pattern = $Element.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
+        if ($pattern.Current.IsSelected) { return [pscustomobject]@{ state = "verified"; property = "selection" } }
+        [pscustomobject]@{ state = "unverified"; reason = "selection_mismatch" }
+    } catch {
+        [pscustomobject]@{ state = "unverified"; reason = "readback_unsupported" }
+    }
 }
 
 function Invoke-OrcaNamedAction($Element, [string]$Action) {
@@ -2422,10 +2460,10 @@ function Get-OrcaVirtualKey([string]$Key) {
     throw "Unsupported key: $Key"
 }
 
-function Assert-OrcaStillFocused([IntPtr]$WindowHandle) {
+function Assert-OrcaStillFocused([IntPtr]$WindowHandle, [string]$InputKind = "keys") {
     # Why: keys go to whatever is in front, so a user switching windows since the focus check must not receive them.
     if (-not (Test-OrcaWindowFocused $WindowHandle)) {
-        throw "window_not_focused: the target window lost focus before the keys were sent; nothing was sent"
+        throw "window_not_focused: the target window lost focus before the $InputKind were sent; nothing was sent"
     }
 }
 
@@ -2596,19 +2634,21 @@ function Invoke-OrcaOperation($Operation) {
                 else { $null }
             $alternative = if ($null -eq $Operation.element) { "Click an element by --element-index instead when it lists Invoke, Select or Toggle." } else { "" }
             if ($null -eq $pointerNeed) {
-                if (Invoke-OrcaPrimaryAction $element $Operation.element.index $process) {
-                    $action = [pscustomobject]@{ path = "accessibility"; actionName = "primaryAction"; fallbackReason = $null }
+                $primaryAction = Invoke-OrcaPrimaryAction $element $Operation.element.index $process
+                if ($primaryAction) {
+                    $action = [pscustomobject]@{ path = "accessibility"; actionName = $primaryAction; fallbackReason = $null }
                     break
                 }
                 $pointerNeed = "element $($Operation.element.index) has no Invoke, Select or Toggle action, so clicking it needs the real mouse"
                 $alternative = "For a text field, use set-value instead."
             }
-            if ($validatePointsBeforeRaise) { [void](Get-OrcaPointerPoint $element $Operation.element $Operation.x $Operation.y "x" "y" $windowFrame) }
+            $focusPoint = if ($validatePointsBeforeRaise) { Get-OrcaPointerPoint $element $Operation.element $Operation.x $Operation.y "x" "y" $windowFrame } else { $null }
             if (-not $restoreWindow) {
                 throw (New-OrcaForegroundRefusal $process $pointerNeed $alternative)
             }
-            $windowFrame = Restore-OrcaPointerWindow $process $handle $root
+            $windowFrame = Restore-OrcaPointerWindow $process $handle $root $focusPoint
             $point = Get-OrcaPointerPoint $element $Operation.element $Operation.x $Operation.y "x" "y" $windowFrame
+            Assert-OrcaStillFocused $handle "pointer events"
             $cursor = Get-OrcaCursorPosition
             try {
                 Send-OrcaMouseClick $point.x $point.y $button $clickCount $Operation.modifiers
@@ -2648,14 +2688,15 @@ function Invoke-OrcaOperation($Operation) {
                 $action = [pscustomobject]@{ path = "accessibility"; actionName = "scroll"; fallbackReason = $null }
                 break
             }
-            if ($validatePointsBeforeRaise) { [void](Get-OrcaPointerPoint $element $Operation.element $Operation.x $Operation.y "x" "y" $windowFrame) }
+            $focusPoint = if ($validatePointsBeforeRaise) { Get-OrcaPointerPoint $element $Operation.element $Operation.x $Operation.y "x" "y" $windowFrame } else { $null }
             if (-not $restoreWindow) {
                 $where = if ($null -ne $Operation.element) { "element $($Operation.element.index)" } else { "that point" }
                 throw (New-OrcaForegroundRefusal $process "nothing under $where scrolls $($Operation.direction) through UI Automation, so this scroll needs the real mouse wheel")
             }
             # Why: the wheel scrolls whatever is under the pointer, so the window must be on top.
-            $windowFrame = Restore-OrcaPointerWindow $process $handle $root
+            $windowFrame = Restore-OrcaPointerWindow $process $handle $root $focusPoint
             $point = Get-OrcaPointerPoint $element $Operation.element $Operation.x $Operation.y "x" "y" $windowFrame
+            Assert-OrcaStillFocused $handle "pointer events"
             $cursor = Get-OrcaCursorPosition
             try {
                 [void][OrcaDesktopWin32]::SetCursorPos([int]$point.x, [int]$point.y)
@@ -2669,16 +2710,18 @@ function Invoke-OrcaOperation($Operation) {
         "drag" {
             Assert-OrcaElementFound $fromElement $Operation.fromElement
             Assert-OrcaElementFound $toElement $Operation.toElement
+            $focusPoint = $null
             if ($validatePointsBeforeRaise) {
-                [void](Get-OrcaPointerPoint $fromElement $Operation.fromElement $Operation.from_x $Operation.from_y "from_x" "from_y" $windowFrame)
+                $focusPoint = Get-OrcaPointerPoint $fromElement $Operation.fromElement $Operation.from_x $Operation.from_y "from_x" "from_y" $windowFrame
                 [void](Get-OrcaPointerPoint $toElement $Operation.toElement $Operation.to_x $Operation.to_y "to_x" "to_y" $windowFrame)
             }
             if (-not $restoreWindow) {
                 throw (New-OrcaForegroundRefusal $process "a drag needs the real mouse, because UI Automation has no drag")
             }
-            $windowFrame = Restore-OrcaPointerWindow $process $handle $root
+            $windowFrame = Restore-OrcaPointerWindow $process $handle $root $focusPoint
             $from = Get-OrcaPointerPoint $fromElement $Operation.fromElement $Operation.from_x $Operation.from_y "from_x" "from_y" $windowFrame
             $to = Get-OrcaPointerPoint $toElement $Operation.toElement $Operation.to_x $Operation.to_y "to_x" "to_y" $windowFrame
+            Assert-OrcaStillFocused $handle "pointer events"
             $cursor = Get-OrcaCursorPosition
             try {
                 Send-OrcaDrag $from $to
@@ -2744,6 +2787,9 @@ function Invoke-OrcaOperation($Operation) {
             throw "window_not_responding: $(Get-OrcaAppName $process) stopped responding after the action was sent; the action may already have been delivered"
         }
         throw
+    }
+    if ($action.path -eq "accessibility" -and $action.actionName -eq "Select") {
+        $action | Add-Member -NotePropertyName verification -NotePropertyValue (Get-OrcaSelectionVerification $element) -Force
     }
     # Why: real mouse and key input needs the target in front. WPF and others activate their own window for UIA patterns,
     # sometimes after the call returns, so those are measured again once the observe above has given them time.

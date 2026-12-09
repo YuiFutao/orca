@@ -31,6 +31,12 @@ export function rejectContradictedComputerAction(
   result: ComputerActionResult
 ): ComputerActionResult {
   const verification = result.action?.verification
+  if (verification?.state === 'unverified' && verification.reason === 'selection_mismatch') {
+    throw new RuntimeClientError(
+      'verification_failed',
+      'Select did not take effect: the target item is still unselected after the action. No pointer input was sent; inspect a fresh state before choosing another action.'
+    )
+  }
   if (verification?.state !== 'unverified' || verification.reason !== 'value_mismatch') {
     return result
   }

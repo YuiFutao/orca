@@ -120,6 +120,7 @@ printf '%s' "$TEXT" | ORCA computer set-value --app <app> --element-index <index
 ## Action Rules
 
 - An action's verification is separate from whether its provider call succeeded:
+  - On Windows, `verified (selection)` means the item reports selected; it does not assert that a page opened. A `Select` that still reports unselected fails with `verification_failed`, without a pointer fallback.
   - `verified` means the changed value was read back.
   - `unverified (accessibility action unasserted)` means the accessibility call succeeded but no post-state assertion was made.
   - `unverified (suspected noop)` means the accessibility call succeeded but the window's tree and the app's windows were unchanged about a second later. Web and Electron controls often ignore it. Do not repeat the same element click; if the effect you expect would show in the window, retry once with `click --x --y` at the control from a fresh screenshot. If the effect lives elsewhere (clipboard, another app), check there first.
