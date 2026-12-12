@@ -15,8 +15,11 @@ foreach ($entry in $manifest.files.PSObject.Properties) {
 }
 if ($VerifyOnly) { Write-Output ('Verified candidate for ' + $manifest.sourceCommit + '; no application was started.'); return }
 $candidateCli = Join-Path $resources 'bin/orca.exe'
-$statusJson = & $candidateCli status --json
-if ($LASTEXITCODE -eq 0) {
+$ErrorActionPreference = 'Continue'
+$statusJson = & $candidateCli status --json 2>$null
+$statusExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($statusExit -eq 0) {
   $status = ($statusJson -join [Environment]::NewLine) | ConvertFrom-Json
   if ($status.result.app.running) { throw 'Exit the existing Orca normally before switching. This launcher never closes it or its sessions.' }
 }

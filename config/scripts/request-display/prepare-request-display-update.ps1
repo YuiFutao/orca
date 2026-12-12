@@ -5,6 +5,7 @@ param(
   [string]$MaintainedBase = 'v1.4.289'
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'request-display-process.ps1')
 $sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 Set-Location -LiteralPath $sourceRoot
 if (Test-Path -LiteralPath $Destination) { throw 'Use a new update worktree directory.' }
@@ -16,10 +17,8 @@ $patch = Join-Path $env:TEMP ('orca-request-display-' + [guid]::NewGuid().ToStri
 try {
   & git diff --binary --output=$patch $baseCommit $fixedCommit -- src config docs
   if ($LASTEXITCODE -ne 0) { throw 'Could not export the maintained source changes.' }
-  & git worktree add --detach $Destination $updateCommit
-  if ($LASTEXITCODE -ne 0) { throw 'Could not create an isolated update worktree.' }
-  & git -C $Destination apply --3way $patch
-  if ($LASTEXITCODE -ne 0) { throw 'Update conflicts require repair; this candidate is not eligible for switching.' }
+  Invoke-RequestDisplayProgram -Program (Get-Command git).Source -Arguments @('worktree', 'add', '--detach', $Destination, $updateCommit) -Failure 'Could not create an isolated update worktree.'
+  Invoke-RequestDisplayProgram -Program (Get-Command git).Source -Arguments @('-C', $Destination, 'apply', '--3way', $patch) -Failure 'Update conflicts require repair; this candidate is not eligible for switching.'
   Write-Output ('Applied maintained source to ' + $updateCommit + '. Run checks with --base=' + $UpstreamRef + ', commit, and prepare the candidate against its matching runtime. No application was changed or started.')
 } finally {
   if (Test-Path -LiteralPath $patch) { Remove-Item -LiteralPath $patch }
