@@ -1,7 +1,13 @@
-import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { createPackageWithOptions, extractAll, extractFile } from '@electron/asar'
+import {
+  createPackageWithOptions,
+  extractAll,
+  extractFile,
+  listPackage,
+  statFile
+} from '@electron/asar'
 
 const [installedDirectory, destination, sourceCommit, proofFile] = process.argv.slice(2)
 if (!installedDirectory || !destination || !/^[a-f0-9]{40}$/.test(sourceCommit ?? '')) {
@@ -32,12 +38,33 @@ await mkdir(candidate, { recursive: false })
 const staging = path.join(candidate, 'source-archive')
 const application = path.join(candidate, 'application')
 await cp(installed, application, { recursive: true, errorOnExist: true, force: false })
-extractAll(path.join(installed, 'resources', 'app.asar'), staging)
-for (const part of ['main', 'preload', 'renderer', 'cli']) {
-  await cp(path.join(root, 'out', part), path.join(staging, 'out', part), { recursive: true })
+const candidateArchive = path.join(application, 'resources', 'app.asar')
+const restoredUnpacked = []
+for (const entry of listPackage(candidateArchive)) {
+  const name = entry.replace(/^[\\/]/, '')
+  const stat = statFile(candidateArchive, name)
+  if (!stat.unpacked || stat.files) {
+    continue
+  }
+  const target = path.join(`${candidateArchive}.unpacked`, name)
+  try {
+    await access(target)
+  } catch {
+    const builtSource = path.resolve(root, name)
+    if (!builtSource.startsWith(root + path.sep)) {
+      throw new Error('Archive path escaped the source root.')
+    }
+    await mkdir(path.dirname(target), { recursive: true })
+    await cp(builtSource, target)
+    restoredUnpacked.push(name)
+  }
 }
+extractAll(candidateArchive, staging)
+await cp(path.join(root, 'out'), path.join(staging, 'out'), { recursive: true })
 const resources = path.join(application, 'resources')
-await createPackageWithOptions(staging, path.join(resources, 'app.asar'), { unpackDir: 'out' })
+await createPackageWithOptions(staging, path.join(resources, 'app.asar'), {
+  unpackDir: '{out,resources}'
+})
 const digest = async (file) =>
   createHash('sha256')
     .update(await readFile(file))
@@ -55,12 +82,13 @@ async function collect(directory) {
     }
   }
 }
-await collect(path.join(resources, 'app.asar.unpacked', 'out'))
+await collect(path.join(resources, 'app.asar.unpacked'))
 const manifest = {
   revision: '2026-12-12.v1',
   version: sourcePackage.version,
   sourceCommit,
   sourceCheckout: root,
+  restoredUnpacked,
   validation: proof,
   application,
   executable: path.join(application, 'Orca.exe'),
