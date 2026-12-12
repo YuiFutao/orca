@@ -19,8 +19,8 @@ import type { NativeChatDiffReveal } from '../../../../../../shared/native-chat/
 import { nativeChatToolRunSentence } from './native-chat-tool-run-label'
 import { NATIVE_CHAT_TOOL_ACTIVITY_COPY } from '../../../../../../shared/native-chat/tools/native-chat-tool-activity'
 import { nativeChatToolRunHeader } from '../../../../../../shared/native-chat/tools/native-chat-tool-run-header'
-import { nativeChatAskRunSubject } from '../../../../../../shared/native-chat/input/questions/native-chat-ask-row'
-import { NativeChatAwaitingInputRow } from '../../prompts/NativeChatAwaitingInputRow'
+import { NativeChatRequestRecord } from '../../prompts/NativeChatRequestRecord'
+import { parseAskFromToolInput } from '../../../../../../shared/native-chat/input/native-chat-ask'
 import { NativeChatBackgroundTaskRun } from '../tasks/NativeChatBackgroundTaskRun'
 import { NativeChatSubagentRun } from '../../subagents/NativeChatSubagentRun'
 import { NativeChatToolRunIcon } from '../lines/NativeChatToolIcon'
@@ -113,7 +113,6 @@ export function NativeChatToolRun({
   const {
     asks,
     work: headerBlocks,
-    askIsActive,
     live,
     callCount,
     fallbackLabel: fallbackKey,
@@ -128,7 +127,6 @@ export function NativeChatToolRun({
   )
   const viewedImages = useMemo(() => nativeChatToolRunViewedImages(headerBlocks), [headerBlocks])
   const hasAskCall = asks.length > 0
-  const askSubject = hasAskCall ? nativeChatAskRunSubject(asks) : null
   const showsHeader = !hasAskCall || callCount > 0
   // A single command is more recognizable than its category summary. Its words read translate(), so key it on `t`.
   const runSentence = recomputeOn([t], () => nativeChatToolRunSentence(headerBlocks, { live }))
@@ -149,12 +147,12 @@ export function NativeChatToolRun({
     <div className={spacing}>
       {standaloneRows}
       {hasAskCall ? (
-        <NativeChatAwaitingInputRow
-          subject={askSubject}
-          pending={askIsActive}
-          disclosureKey={disclosureId === undefined ? undefined : `ask:${disclosureId}`}
-          // A grouped ask here still names only its count.
-          listsQuestions={false}
+        <NativeChatRequestRecord
+          questions={asks.flatMap((block) =>
+            block.type === 'tool-call'
+              ? (parseAskFromToolInput(block.name, block.input)?.questions ?? [])
+              : []
+          )}
         />
       ) : null}
       {!showsHeader ? null : (

@@ -1,7 +1,9 @@
+import { WORK_REQUEST_COMMAND_SPECS } from './work-requests'
 import type { CommandSpec } from '../discovery/command-spec'
 import { CLI_GLOBAL_FLAGS as GLOBAL_FLAGS } from '../../shared/cli/cli-argument-boundary'
 
 export const AGENT_CONVERSATION_COMMAND_SPECS: CommandSpec[] = [
+  ...WORK_REQUEST_COMMAND_SPECS,
   {
     path: ['agent', 'list'],
     summary: 'List agents, chats and terminals, with their Orca session IDs',

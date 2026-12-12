@@ -1,3 +1,8 @@
+import { requestContentKey } from '../../../../../shared/agent-session/requests/prompts/agent-request-lifecycle'
+import {
+  NativeChatRequestDelivery,
+  type NativeChatRequestDestination
+} from './NativeChatRequestDelivery'
 import type { RefObject } from 'react'
 import {
   KEPT_PROMPT_VIEWS,
@@ -25,12 +30,14 @@ export function NativeChatStructuredPromptCard({
   promptResponse,
   onCancel,
   shouldFocus,
-  answerInputRef
+  answerInputRef,
+  requestContext
 }: {
   prompt: PromptItem | null
   promptResponse: PromptResponse
   onCancel: () => void
   shouldFocus: boolean
+  requestContext?: Pick<NativeChatRequestDestination, 'target' | 'sessionId'>
   answerInputRef: RefObject<HTMLTextAreaElement | null>
 }): React.JSX.Element | null {
   const joined = useNativeChatDockJoinedCard('prompt')
@@ -60,7 +67,14 @@ export function NativeChatStructuredPromptCard({
     const questions = agentSessionPromptQuestions(prompt.body)
     // Collapsing only frees transcript room; the composer stays away while the agent waits on the answer.
     return (
-      <>
+      <NativeChatRequestDelivery
+        destination={
+          requestContext
+            ? { ...requestContext, itemId: prompt.itemId, contentKey: requestContentKey(prompt)! }
+            : undefined
+        }
+        paused={collapsed}
+      >
         <div
           data-native-chat-dock-contents
           hidden={collapsed}
@@ -91,7 +105,7 @@ export function NativeChatStructuredPromptCard({
             />
           </div>
         ) : null}
-      </>
+      </NativeChatRequestDelivery>
     )
   }
   return null

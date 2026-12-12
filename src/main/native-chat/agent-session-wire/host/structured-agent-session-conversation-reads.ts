@@ -1,3 +1,4 @@
+import { createStructuredRequestRecords } from './structured-agent-request-records'
 import { agentSessionLeaseOwnerVerdict } from '../../../../shared/agent-session/lifecycle/leases/agent-session-lease-adjudication'
 import { holdStructuredMailSources } from '../observations/structured-agent-session-mail-sources'
 import {
@@ -75,8 +76,10 @@ export function createStructuredAgentSessionConversationReads(context: () => Rea
       )
     }
   }))
+  const requestRecords = createStructuredRequestRecords(context)
   const journalOf = async (id: string) => (await context().conversation(id)).journal
   return {
+    ...requestRecords,
     currentWorkAtRest: async (sessionId: string) => {
       await context().conversation(sessionId)
       const { deps, sessions } = context()

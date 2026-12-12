@@ -9,6 +9,11 @@ const AGENT_HOOK_QUESTION_GROUP: HandlerGroup = {
 
 export const AGENT_HANDLER_GROUPS: readonly HandlerGroup[] = [
   {
+    name: 'work-requests',
+    keys: ['agent request create', 'agent request state', 'agent request verify'],
+    load: async () => (await import('./work-requests.js')).WORK_REQUEST_HANDLERS
+  },
+  {
     name: 'agent-hooks',
     keys: ['agent hooks prepare-codex', 'agent hooks status', 'agent hooks off', 'agent hooks on'],
     load: async () => (await import('./agent-hooks.js')).AGENT_HOOK_HANDLERS

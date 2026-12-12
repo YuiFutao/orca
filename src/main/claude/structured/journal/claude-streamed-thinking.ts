@@ -8,7 +8,10 @@ import {
 } from '../../../native-chat/agent-session-journal/item-lifecycle/journal-reasoning-row'
 import type { AgentSessionDeltaCoalescerDeps } from '../../../native-chat/agent-session-wire/publication/subscribers/agent-session-delta-coalescer'
 import type { StructuredAgentSessionEventSink } from '../../../native-chat/agent-session-wire/journal-ingress/structured-agent-session-event-sink'
-import { createClaudeStreamedBlockRegistry } from './claude-streamed-block-identity'
+import {
+  claudeSourceBlockId,
+  createClaudeStreamedBlockRegistry
+} from './claude-streamed-block-identity'
 import {
   createClaudeStreamedTextCheckpoints,
   type ClaudeStreamedBlockEnd
@@ -121,38 +124,57 @@ export function createClaudeStreamedThinking(deps: {
       observedAt: number,
       /** A relay continuation's final: with no streamed block, its block stop places it. */
       continued = false
-    ): ClaudeReasoningFinal | null => {
-      if (!envelope.content.some((part) => claudeRecord(part)?.type === 'thinking')) {
-        return null
+    ): ClaudeReasoningFinal[] => {
+      const finals: ClaudeReasoningFinal[] = []
+      for (const [index, part] of envelope.content.entries()) {
+        if (claudeRecord(part)?.type !== 'thinking') {
+          continue
+        }
+        const streamed = blocks.reconcile(envelope)
+        const identity =
+          streamed?.identity ??
+          claudeThinkingIdentity(
+            envelope.sessionId,
+            envelope.content.length === 1
+              ? envelope.uuid
+              : envelope.messageId
+                ? claudeSourceBlockId(envelope.messageId, index)
+                : `${envelope.uuid}:${index}`
+          )
+        const key = agentJournalItemKey(identity)
+        const retired = streamed?.retired ? agentJournalItemKey(streamed.retired) : key
+        // A textless final frame still closes its streamed row.
+        const text =
+          claudeThinkingText({ ...envelope, content: [part] }) ?? checkpoints.latest(retired) ?? ''
+        for (const each of new Set([key, retired])) {
+          checkpoints.forget(each)
+          open.delete(each)
+        }
+        if (streamed?.retired) {
+          deps.sink.appendTombstone(streamed.retired, { lifecycle: true })
+        }
+        const body = journalReasoningBody(
+          text,
+          endedJournalReasoning(streamed ? observedAt : undefined)
+        )
+        if (body && text.trim() && envelope.narrationBlockIndexes?.includes(index)) {
+          body.role = 'assistant'
+          body.blocks = body.blocks.map((block) =>
+            block.type === 'text' ? { ...block, presentation: 'user-guidance' } : block
+          )
+        }
+        const { messageId } = envelope
+        if (body && !streamed && continued && messageId) {
+          blocks.holdUnplaced({ ...envelope, messageId }, (row) => {
+            deps.sink.appendItem(row, body, { turnScope: deps.turnScope(), lifecycle: true })
+            deps.sink.appendTombstone(identity, { lifecycle: true })
+          })
+        }
+        if (body) {
+          finals.push({ identity, body, ...(streamed ? { startedAt: streamed.startedAt } : {}) })
+        }
       }
-      const streamed = blocks.reconcile(envelope)
-      const identity =
-        streamed?.identity ?? claudeThinkingIdentity(envelope.sessionId, envelope.uuid)
-      const key = agentJournalItemKey(identity)
-      const retired = streamed?.retired ? agentJournalItemKey(streamed.retired) : key
-      // A textless final frame still closes its streamed row.
-      const text = claudeThinkingText(envelope) ?? checkpoints.latest(retired) ?? ''
-      for (const each of new Set([key, retired])) {
-        checkpoints.forget(each)
-        open.delete(each)
-      }
-      if (streamed?.retired) {
-        deps.sink.appendTombstone(streamed.retired, { lifecycle: true })
-      }
-      const body = journalReasoningBody(
-        text,
-        endedJournalReasoning(streamed ? observedAt : undefined)
-      )
-      const { messageId } = envelope
-      if (body && !streamed && continued && messageId) {
-        blocks.holdUnplaced({ ...envelope, messageId }, (row) => {
-          deps.sink.appendItem(row, body, { turnScope: deps.turnScope(), lifecycle: true })
-          deps.sink.appendTombstone(identity, { lifecycle: true })
-        })
-      }
-      return body
-        ? { identity, body, ...(streamed ? { startedAt: streamed.startedAt } : {}) }
-        : null
+      return finals
     },
     /** End root reasoning only; a subagent's streams continue. */
     finishRoot: (sessionId: string, completedAt: number): void => {

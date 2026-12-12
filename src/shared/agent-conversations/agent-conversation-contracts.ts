@@ -1,3 +1,4 @@
+import type { requestLifecycle } from '../agent-session/requests/prompts/agent-request-lifecycle'
 import type { AgentStatusState } from '../agent-status/contracts/agent-status-types'
 import type { RuntimeListingHostScope } from '../execution-host/runtime-listing-host-scope'
 
@@ -49,6 +50,7 @@ type AgentReadEntryBody =
   | { kind: 'error'; text: string }
 
 export type AgentReadResult = {
+  requests?: NonNullable<ReturnType<typeof requestLifecycle>>[]
   orcaSessionId: string
   kind: AgentConversationKind
   agent: string | null

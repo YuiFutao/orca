@@ -33,6 +33,7 @@ import { isNativeChatOrcaCard } from '../../native-chat-orca-card'
 /** Each surface supplies its own row-content results so folding sees exactly the prose it renders. */
 export type NativeChatTurnFoldRow = {
   goalCheckAnswer?: boolean
+  preservesReply?: boolean
   /** The turn this row belongs to; undefined before the first user message. */
   turnKey: string | undefined
   role: NativeChatRole
@@ -105,6 +106,13 @@ function deriveTurnFoldRow(
   const content = deriveNativeChatRowContent(message.blocks)
   const facts = {
     goalCheckAnswer: message.goalCheckAnswer === true,
+    preservesReply:
+      message.role === 'assistant' &&
+      message.blocks.some(
+        (block) =>
+          block.type === 'text' &&
+          (block.presentation === 'final-answer' || block.presentation === 'user-guidance')
+      ),
     turnKey,
     role: message.role,
     rendersProse: nativeChatRowRendersProse(message) && !message.blocks.some(isImageOperation),
@@ -223,7 +231,7 @@ export function nativeChatTurnAnswerRows(
   // Later piece -> earlier piece of one reply split by thinking; the pieces show or fold together.
   const splitFrom = new Map<number, number>()
   for (const [index, row] of rows.entries()) {
-    if (row.goalCheckAnswer) {
+    if (row.goalCheckAnswer || row.preservesReply) {
       answers.add(index)
     }
     if (row.turnKey === undefined) {
@@ -306,6 +314,7 @@ export function nativeChatTurnFold({
       row.role === 'user' ||
       !row.draws ||
       row.outlivesTurn ||
+      row.asks ||
       row.explainsTurn ||
       !settledTurnKeys.has(turnKey)
     ) {

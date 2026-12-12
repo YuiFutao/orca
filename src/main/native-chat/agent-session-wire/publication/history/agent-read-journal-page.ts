@@ -1,3 +1,4 @@
+import { requestLifecycle } from '../../../../../shared/agent-session/requests/prompts/agent-request-lifecycle'
 import type { AgentReadEntry } from '../../../../../shared/agent-conversations/agent-conversation-contracts'
 import { agentChatEntryOf } from '../../../../../shared/agent-conversations/agent-chat-entries'
 import {
@@ -16,6 +17,7 @@ import {
 } from './agent-session-history-page-bounds'
 
 export type AgentReadJournalPage = {
+  requests?: NonNullable<ReturnType<typeof requestLifecycle>>[]
   entries: AgentReadEntry[]
   limited: boolean
   state?: AgentStatusState
@@ -49,7 +51,15 @@ export async function readAgentJournalPage(
         item.body.resolution.state === 'pending'
     )
   )
-  return { entries: shown.entries, limited: shown.limited, ...(state ? { state } : {}) }
+  return {
+    entries: shown.entries,
+    limited: shown.limited,
+    ...(state ? { state } : {}),
+    requests: page.items.flatMap((item) => {
+      const state = requestLifecycle(item, page.items)
+      return state ? [state] : []
+    })
+  }
 }
 
 type ShownEntries = { entries: AgentReadEntry[]; limited: boolean; newest?: AgentJournalRenderItem }
@@ -119,6 +129,9 @@ function entryOf(
   item: AgentJournalRenderItem,
   waiting: (itemId: string) => boolean
 ): AgentReadEntry | null {
+  if (item.body.kind === 'status' && item.body.presentation === 'request-delivery') {
+    return null
+  }
   const entry: AgentReadEntry | null =
     item.body.kind === 'status' && item.body.presentation === 'history-item-too-large'
       ? { kind: 'message', role: 'system', text: String(item.body.text), shortened: true }

@@ -80,6 +80,7 @@ async function readChat(
     source: 'chat',
     entries: page.entries,
     limited: page.limited,
+    requests: page.requests,
     ...(page.state ? { state: page.state } : {})
   }
 }

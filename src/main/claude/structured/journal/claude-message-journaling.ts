@@ -155,7 +155,7 @@ export function journalClaudeMessage(
     ctx.streamedText.forget(agentJournalItemKey(streamed.retired))
     ctx.sink.appendTombstone(streamed.retired, { lifecycle: true })
   }
-  const thinking = ctx.streamedThinking.finalize(
+  const thinkingBlocks = ctx.streamedThinking.finalize(
     outputEnvelope,
     observedAt,
     message[CLAUDE_RELAY_CONTINUATION_KEY] !== undefined
@@ -193,6 +193,16 @@ export function journalClaudeMessage(
     }
     ctx.sink.appendItem(identity, stopHookFeedback, {
       ...stamp(identity, stopHookFeedback),
+      lifecycle: true
+    })
+    changed = true
+  }
+  for (const thinking of thinkingBlocks) {
+    ctx.turn.ensureOpen(message, source, observedAt)
+    // Preserve this terminal write under pressure so the thinking row cannot stay open.
+    ctx.sink.appendItem(thinking.identity, thinking.body, {
+      ...stamp(thinking.identity, thinking.body),
+      ...(thinking.startedAt === undefined ? {} : { observedAt: thinking.startedAt }),
       lifecycle: true
     })
     changed = true
@@ -237,16 +247,6 @@ export function journalClaudeMessage(
       )
     }
     ctx.tools.delete(result.toolUseId)
-    changed = true
-  }
-  if (thinking) {
-    ctx.turn.ensureOpen(message, source, observedAt)
-    // Preserve this terminal write under pressure so the thinking row cannot stay open.
-    ctx.sink.appendItem(thinking.identity, thinking.body, {
-      ...stamp(thinking.identity, thinking.body),
-      ...(thinking.startedAt === undefined ? {} : { observedAt: thinking.startedAt }),
-      lifecycle: true
-    })
     changed = true
   }
   changed =

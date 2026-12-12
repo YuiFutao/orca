@@ -1,3 +1,4 @@
+import { managedRequestDisplayUpdateMessage } from '../request-display-release'
 import { app } from 'electron'
 import {
   beginMacUpdateDownload,
@@ -25,6 +26,15 @@ export abstract class UpdaterDownloadInstall extends UpdaterRequiredRestart {
     trigger: UpdateInstallTrigger,
     isCurrentTeamRestart?: () => boolean
   ): void {
+    const managedUpdateMessage = managedRequestDisplayUpdateMessage()
+    if (managedUpdateMessage) {
+      this.sendStatus({
+        state: 'error',
+        message: managedUpdateMessage,
+        userInitiated: trigger === 'manual'
+      })
+      return
+    }
     if (
       this.localBuildSelectionInProgress ||
       this.pinnedBuildSelectionInProgress ||
@@ -77,7 +87,8 @@ export abstract class UpdaterDownloadInstall extends UpdaterRequiredRestart {
     const required = status.state === 'available' && this.isRequiredTeamUpdate(status.version)
     if (status.state === 'available' && this.autoUpdater && this.implicitInstallOnQuit) {
       this.macTeamDownloadDeferred = this.shouldDeferTeamMacStaging()
-      this.autoUpdater.autoInstallOnAppQuit = !required && !this.macTeamDownloadDeferred
+      this.autoUpdater.autoInstallOnAppQuit =
+        !managedRequestDisplayUpdateMessage() && !required && !this.macTeamDownloadDeferred
     }
     this.automaticDownloadOfferVersion =
       eligible && backgroundCheck && status.state === 'available' ? status.version : null

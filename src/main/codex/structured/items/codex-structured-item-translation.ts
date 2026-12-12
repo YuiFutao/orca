@@ -1,3 +1,4 @@
+import { codexMessageBlocks } from './codex-message-blocks'
 import {
   codexCommandOutput,
   codexDynamicToolOutput,
@@ -26,37 +27,7 @@ import { readRecord, readString, readTextContent } from '../../app-server/codex-
 import type { CodexThreadItem } from './codex-thread-item-identity'
 import { journalReasoningBody } from '../../../native-chat/agent-session-journal/item-lifecycle/journal-reasoning-row'
 
-export function codexMessageBlocks(item: CodexThreadItem): NativeChatBlock[] {
-  const text =
-    item.type === 'agentMessage'
-      ? (readString(item, 'text') ?? readTextContent(item, 'content'))
-      : readString(item, 'text')
-  if (text !== null) {
-    return [{ type: 'text', text }]
-  }
-  const content = item.content
-  if (!Array.isArray(content)) {
-    return []
-  }
-  const blocks: NativeChatBlock[] = []
-  for (const part of content) {
-    if (typeof part !== 'object' || part === null) {
-      continue
-    }
-    const partText = readString(part as Record<string, unknown>, 'text')
-    if (partText !== null) {
-      blocks.push({ type: 'text', text: partText })
-      continue
-    }
-    const record = part as Record<string, unknown>
-    if (record.type === 'image' && typeof record.url === 'string') {
-      blocks.push({ type: 'image-ref', url: record.url })
-    } else if (record.type === 'localImage' && typeof record.path === 'string') {
-      blocks.push({ type: 'image-ref', path: record.path })
-    }
-  }
-  return blocks
-}
+export { codexMessageBlocks } from './codex-message-blocks'
 
 /** The message text displays the question; this call block enables replies. */
 function codexAsyncQuestionBlock(item: CodexThreadItem): NativeChatBlock | null {
@@ -279,17 +250,19 @@ export function codexItemBody(item: CodexThreadItem): AgentJournalItemBody | nul
   return codexJournalItem(item).body
 }
 
-export function codexStreamingMessageBody(text: string): AgentJournalItemBody {
+export function codexStreamingMessageBody(text: string, phase?: unknown): AgentJournalItemBody {
   return {
     kind: 'message',
     role: 'assistant',
-    blocks: [{ type: 'text', text }]
+    blocks: [
+      { type: 'text', text, ...(phase === 'final_answer' ? { presentation: 'final-answer' } : {}) }
+    ]
   }
 }
 
 export function codexStreamingJournalItem(item: CodexThreadItem, text: string): CodexJournalItem {
   if (item.type === 'agentMessage') {
-    return { body: codexStreamingMessageBody(text), handled: true }
+    return { body: codexStreamingMessageBody(text, item.phase), handled: true }
   }
   if (item.type === 'reasoning') {
     return { body: journalReasoningBody(text), handled: true }

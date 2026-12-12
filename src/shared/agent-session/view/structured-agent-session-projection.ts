@@ -97,6 +97,12 @@ export function projectStructuredItemsToNativeChat(
 export function projectStructuredItemToNativeChat(
   item: AgentJournalRenderItem
 ): NativeChatMessage | null {
+  if (
+    item.body.kind === 'status' &&
+    ['request-delivery', 'work-request-draft'].includes(item.body.presentation ?? '')
+  ) {
+    return null
+  }
   const cached = projectedItems.get(item)
   if (cached !== undefined) {
     return cached

@@ -1,7 +1,8 @@
+import { agentSessionPromptQuestions } from '../../../../../shared/agent-session/requests/prompts/agent-session-question-answer'
+import { NativeChatRequestRecord } from './NativeChatRequestRecord'
 import { NativeChatQuestionText } from './NativeChatQuestionText'
 import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatMessageTimestamp } from '../messages/rows/NativeChatMessageTimestamp'
-import { NativeChatAwaitingInputRow } from './NativeChatAwaitingInputRow'
 import { NativeChatUrlRequestReceipt } from './NativeChatUrlRequest'
 import {
   isPlanApprovalSubject,
@@ -20,8 +21,8 @@ import {
 
 export function NativeChatResolutionReceipt({
   body,
-  disclosureId,
-  awaiting = true
+  disclosureId: _disclosureId,
+  awaiting: _awaiting = true
 }: {
   body: NativeChatResolvedPrompt
   /** Message this receipt stands in for; keys the question row's disclosure. */
@@ -30,15 +31,10 @@ export function NativeChatResolutionReceipt({
   awaiting?: boolean
 }): React.JSX.Element | null {
   const t = useTranslate()
-  const askDisclosureKey = disclosureId === undefined ? undefined : `ask:${disclosureId}`
   const subject = nativeChatReceiptSubject(body)
   if (body.resolution.state === 'pending') {
     return body.kind === 'question' ? (
-      <NativeChatAwaitingInputRow
-        subject={subject}
-        pending={awaiting}
-        disclosureKey={askDisclosureKey}
-      />
+      <NativeChatRequestRecord questions={agentSessionPromptQuestions(body)} />
     ) : null
   }
   const urlProgress = body.kind === 'approval' ? urlApprovalProgress(body) : null
@@ -64,12 +60,7 @@ export function NativeChatResolutionReceipt({
       data-native-chat-receipt={body.kind}
     >
       {body.kind === 'question' ? (
-        <NativeChatAwaitingInputRow
-          pending={false}
-          subject={subject}
-          disclosureKey={askDisclosureKey}
-          listsQuestions={answers.length === 0}
-        />
+        <NativeChatRequestRecord questions={agentSessionPromptQuestions(body)} />
       ) : (
         <div className="font-medium">{title}</div>
       )}

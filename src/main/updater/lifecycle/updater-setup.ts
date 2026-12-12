@@ -1,3 +1,4 @@
+import { managedRequestDisplayStartupStatus } from '../request-display-release'
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
@@ -194,6 +195,12 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     }
 
     if (!app.isPackaged) {
+      return
+    }
+
+    const managedStatus = managedRequestDisplayStartupStatus()
+    if (managedStatus) {
+      this.sendStatus(managedStatus)
       return
     }
 

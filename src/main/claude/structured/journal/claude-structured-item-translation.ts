@@ -1,3 +1,4 @@
+import { isClaudeNarrationSignature } from './claude-narration-signature'
 import type {
   AgentJournalItemBody,
   AgentJournalMessageItem
@@ -21,6 +22,7 @@ export type ClaudeMessageEnvelope = {
   /** Messages API id shared by every frame of one streamed assistant message. */
   messageId: string | null
   parentToolUseId: string | null
+  narrationBlockIndexes?: number[]
   isInjectedUserTurn?: boolean
 }
 
@@ -48,6 +50,12 @@ export function readClaudeMessageEnvelope(
   const uuid = claudeText(frame.uuid)
   const role = message?.role
   const isInjectedUserTurn = isClaudeInjectedUserMessage(frame)
+  const narration =
+    frame.narration_block_indexes ??
+    messageContent(message?.content).flatMap((value, index) => {
+      const part = claudeRecord(value)
+      return part?.type === 'thinking' && isClaudeNarrationSignature(part.signature) ? [index] : []
+    })
   return sessionId && uuid && (role === 'assistant' || role === 'user')
     ? {
         sessionId,
@@ -56,7 +64,12 @@ export function readClaudeMessageEnvelope(
         content: messageContent(message?.content),
         isInjectedUserTurn,
         messageId: claudeText(message?.id),
-        parentToolUseId: claudeText(frame.parent_tool_use_id)
+        parentToolUseId: claudeText(frame.parent_tool_use_id),
+        ...(role === 'assistant' &&
+        Array.isArray(narration) &&
+        narration.every((index) => Number.isSafeInteger(index) && index >= 0)
+          ? { narrationBlockIndexes: narration }
+          : {})
       }
     : null
 }

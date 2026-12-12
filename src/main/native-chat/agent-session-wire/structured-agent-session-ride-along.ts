@@ -149,6 +149,12 @@ export function structuredAgentSessionRideAlong(
       if (mentions) {
         own = prepend(own, mentions)
       }
+      if (plan) {
+        own = prepend(
+          own,
+          'User requests: use `orca agent request create --input <UTF-8 JSON file> --json` in this chat. The JSON contains kind (operation/decision/follow-up), purpose, findings, operation (the complete instruction), and choices [{label,description}]. Missing fields return a draft requestId and revision: repair that same request with expectedRevision. A follow-up must name followUpTo (the previous itemId) and requires its displayed-and-answered state. Never infer reading or task completion from display. Use `orca agent request state --request <itemId> --json` before a completion follow-up; verify actual results with `orca agent request verify --request <itemId> --evidence <saved user/tool itemId> --json`. The application re-displays failed cards; never ask for an extra user message to reveal buttons.'
+        )
+      }
       return catchUp?.text ? prepend(own, catchUp.text) : own
     },
     taken: async (fence) => {

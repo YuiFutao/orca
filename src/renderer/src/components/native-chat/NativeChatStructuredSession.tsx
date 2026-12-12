@@ -351,6 +351,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
                 <NativeChatStructuredPromptCard
                   key={prompt ? `${prompt.itemId}:${prompt.revision}` : undefined}
                   prompt={prompt}
+                  requestContext={{ target: props.target, sessionId: props.sessionId }}
                   promptResponse={promptResponse}
                   onCancel={() => cancelStructuredPrompt(controller, prompt)}
                   shouldFocus={!promptsUnanswerable && props.isVisible && props.isFocusedGroup}

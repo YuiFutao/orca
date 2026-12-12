@@ -15,7 +15,27 @@ export function parseCodexAsyncQuestionsInput(input: unknown): AskPrompt | null 
       questions.push({
         question: raw.title,
         multiSelect: false,
-        options: options.flatMap((label) => (typeof label === 'string' ? [{ label }] : []))
+        options: options.flatMap((value) => {
+          if (typeof value === 'string') {
+            return [{ label: value }]
+          }
+          if (
+            value &&
+            typeof value === 'object' &&
+            'label' in value &&
+            typeof value.label === 'string'
+          ) {
+            return [
+              {
+                label: value.label,
+                ...('description' in value && typeof value.description === 'string'
+                  ? { description: value.description }
+                  : {})
+              }
+            ]
+          }
+          return []
+        })
       })
     }
   }
