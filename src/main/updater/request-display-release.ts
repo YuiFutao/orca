@@ -1,7 +1,8 @@
 import type { UpdateStatus } from '../../shared/updater/update-status-types'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { createReadStream } from 'node:fs'
+import { access, readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 
 export const REQUEST_DISPLAY_REVISION = '2026-12-12.v1'
@@ -12,21 +13,24 @@ export type RequestDisplayReleaseHealth = {
   screenVerified: false
   reason?: string
 }
+let health: Promise<RequestDisplayReleaseHealth> | undefined
+let managedStatus: UpdateStatus | null = null
+let managedMessage: string | null = null
 
-let health: RequestDisplayReleaseHealth | undefined
-
-/** Artifact integrity never claims that the person's screen or operation was verified. */
-export function requestDisplayReleaseHealth(): RequestDisplayReleaseHealth {
-  if (health) {
-    return health
+async function fileDigest(file: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk)
   }
+  return hash.digest('hex')
+}
+
+async function verifyRequestDisplayRelease(): Promise<RequestDisplayReleaseHealth> {
   try {
     const manifest = JSON.parse(
-      readFileSync(join(process.resourcesPath, 'request-display-release.json'), 'utf8')
+      await readFile(join(process.resourcesPath, 'request-display-release.json'), 'utf8')
     )
-    const archive = createHash('sha256')
-      .update(readFileSync(join(process.resourcesPath, 'app.asar')))
-      .digest('hex')
+    const archive = await fileDigest(join(process.resourcesPath, 'app.asar'))
     if (
       manifest.revision !== REQUEST_DISPLAY_REVISION ||
       manifest.archiveSha256 !== archive ||
@@ -39,51 +43,59 @@ export function requestDisplayReleaseHealth(): RequestDisplayReleaseHealth {
     ) {
       throw new Error('The running archive does not match its managed source and build manifest.')
     }
-    for (const [name, expected] of Object.entries(manifest.files ?? {})) {
+    for (const [name, expected] of Object.entries(manifest.files)) {
       const file = resolve(process.resourcesPath, name)
       if (
         !file.startsWith(resolve(process.resourcesPath) + sep) ||
-        createHash('sha256').update(readFileSync(file)).digest('hex') !== expected
+        (await fileDigest(file)) !== expected
       ) {
         throw new Error('An unpacked application bundle changed.')
       }
     }
-    health = {
+    return {
       revision: REQUEST_DISPLAY_REVISION,
       artifact: 'verified',
       sourceCommit: manifest.sourceCommit,
       screenVerified: false
     }
   } catch (error) {
-    health = {
+    return {
       revision: REQUEST_DISPLAY_REVISION,
       artifact: 'unverified',
       screenVerified: false,
       reason: String(error)
     }
   }
-  return health
+}
+
+/** Artifact integrity never claims that the person's screen or operation was verified. */
+export function requestDisplayReleaseHealth(): Promise<RequestDisplayReleaseHealth> {
+  return (health ??= verifyRequestDisplayRelease())
+}
+
+export async function initializeRequestDisplayRelease(): Promise<void> {
+  if (typeof process.resourcesPath !== 'string') {
+    return
+  }
+  try {
+    await access(join(process.resourcesPath, 'request-display-release.json'))
+  } catch {
+    return
+  }
+  const state = await requestDisplayReleaseHealth()
+  managedMessage =
+    state.artifact === 'verified'
+      ? 'This managed build preserves request display. Build and test the update candidate from the maintained source before switching applications.'
+      : `Request display build verification failed. The application cannot report this repair as active. ${state.reason ?? ''}`
+  managedStatus =
+    state.artifact === 'verified'
+      ? { state: 'idle' }
+      : { state: 'error', message: managedMessage, userInitiated: false }
 }
 
 export function managedRequestDisplayUpdateMessage(): string | null {
-  if (
-    typeof process.resourcesPath !== 'string' ||
-    !existsSync(join(process.resourcesPath, 'request-display-release.json'))
-  ) {
-    return null
-  }
-  const state = requestDisplayReleaseHealth()
-  return state.artifact === 'verified'
-    ? 'This managed build preserves request display. Build and test the update candidate from the maintained source before switching applications.'
-    : `Request display build verification failed. The application cannot report this repair as active. ${state.reason ?? ''}`
+  return managedMessage
 }
-
 export function managedRequestDisplayStartupStatus(): UpdateStatus | null {
-  const message = managedRequestDisplayUpdateMessage()
-  if (!message) {
-    return null
-  }
-  return requestDisplayReleaseHealth().artifact === 'verified'
-    ? { state: 'idle' }
-    : { state: 'error', message, userInitiated: false }
+  return managedStatus
 }

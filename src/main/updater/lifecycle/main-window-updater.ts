@@ -1,3 +1,4 @@
+import { initializeRequestDisplayRelease } from '../request-display-release'
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { join } from 'node:path'
@@ -155,6 +156,7 @@ async function setupAutoUpdaterWithAppProxy(
   // Starts synchronously before setupAutoUpdater, so the session request guard holds the first update check until it settles.
   void applyProxyToElectronUpdaterSession(nativeSettings.getSettings())
   // A window closed meanwhile is dropped; the updater reaches later windows through getMainWindow.
+  await initializeRequestDisplayRelease()
   updaterService.setupAutoUpdater(
     mainWindow?.isDestroyed() ? null : mainWindow,
     buildUpdaterSetupOptions(
