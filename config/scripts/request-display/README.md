@@ -21,6 +21,12 @@ The maintained source separates request content, creation, renderer acknowledgem
 
 Startup verification is part of the application and verified launcher. No independent resident watcher is added. If users bypass the verified launcher and run another application, its identity must be checked again; neither source control nor a previous deployment record proves which application is running.
 
+## Preserve a trial candidate
+
+After preparing a trial, `preserve-request-display-candidate.ps1 -CandidateManifest <candidate.json> -Destination <new-release-directory>` copies the verified application into a separate durable release directory. It verifies all existing digests before and after copying, retains the source identity and verification receipt, and puts a self-contained verified launcher beside the application. The launcher does not depend on the source checkout remaining at its old location.
+
+Preservation never launches or stops an app, overwrites a release, changes the installed application, edits shortcuts, or selects the default release. A copy or verification failure leaves an unused directory for inspection. Selecting a preserved release still requires the agreed switch approval and real-screen/restart checks; copying does not make `screenVerified` true.
+
 ## Acceptance boundary
 
 Source tests, fixture screenshots, a build, staging, activation and actual screen verification are separate evidence. Do not describe the user's Orca as repaired until the ordinary application shows the whole request and choices with work/thinking disclosures closed, and the restart/resume checks pass. Retain the old harness checks until this display route is verified and the person explicitly approves their removal. Conversation excerpts, signatures, screenshots of private conversations and deployment manifests stay outside Git.
