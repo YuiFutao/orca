@@ -1,6 +1,9 @@
 import { saveStructuredWorkRequest } from '../operations/structured-agent-work-request'
 import type { WorkRequestDraft } from '../../../../shared/agent-session/requests/prompts/work-request-content'
-import { readStructuredRequestObservations } from '../operations/structured-agent-request-observations'
+import {
+  readStructuredRequestObservations,
+  readStructuredRequestSavedAt
+} from '../operations/structured-agent-request-observations'
 import { agentJournalItemKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
 import { createHash } from 'node:crypto'
 import {
@@ -66,7 +69,7 @@ export function createStructuredRequestRecords(context: () => RequestContext) {
             }
           : null
       return {
-        observedAt: item.observedAt,
+        observedAt: await readStructuredRequestSavedAt(journal, item),
         contentKey,
         answerEvidence,
         lifecycle: requestLifecycle(item, observations),

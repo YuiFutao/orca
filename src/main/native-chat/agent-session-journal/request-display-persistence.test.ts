@@ -1,9 +1,12 @@
 import { saveStructuredWorkRequest } from '../agent-session-wire/operations/structured-agent-work-request'
-import { readStructuredRequestObservations } from '../agent-session-wire/operations/structured-agent-request-observations'
+import {
+  readStructuredRequestObservations,
+  readStructuredRequestSavedAt
+} from '../agent-session-wire/operations/structured-agent-request-observations'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { codexProviderHandle } from '../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle-encoding'
 import { createTrackedJournalOpener } from './store-lifecycle/journal-host-database-test-support'
 import {
@@ -76,6 +79,7 @@ it('keeps a pending request and its display receipt across journal close and reo
     expect(draft.state).toBe('draft')
     expect(draft.requestRecord).toBeNull()
     expect(draft.missing).toEqual(['purpose', 'findings', 'choices'])
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1800000000000)
     const repaired = await saveStructuredWorkRequest(reopened, 'chat', 1, {
       requestId: draft.requestId,
       expectedRevision: draft.revision,
@@ -85,6 +89,11 @@ it('keeps a pending request and its display receipt across journal close and reo
       operation: 'Select the test button once.',
       choices: [{ label: 'Done', description: 'AI verifies the stored result.' }]
     })
+    clock.mockRestore()
+    expect(repaired.requestRecord?.observedAt).toBe(1800000000000)
+    expect(
+      await readStructuredRequestSavedAt(reopened, (await reopened.reads.item(repaired.itemId))!)
+    ).toBe(1800000000000)
     expect(repaired.state).toBe('created')
     expect(repaired.itemId).toBe(draft.itemId)
     expect(repaired.requestRecord?.questions).toEqual([
@@ -142,6 +151,9 @@ it('keeps a pending request and its display receipt across journal close and reo
     await reopened.close()
     const longConversation = await journals.open({ ...options, keptWriter: true })
     const retainedRequest = (await longConversation.reads.item(repaired.itemId))!
+    expect(await readStructuredRequestSavedAt(longConversation, retainedRequest)).toBe(
+      repaired.requestRecord?.observedAt
+    )
     expect(
       requestLifecycle(
         retainedRequest,
@@ -176,6 +188,7 @@ it('keeps a pending request and its display receipt across journal close and reo
     })
     expect(linked.state).toBe('created')
   } finally {
+    vi.restoreAllMocks()
     await journals.closeAll()
     await rm(root, { recursive: true, force: true })
   }

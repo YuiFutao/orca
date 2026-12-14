@@ -11,7 +11,10 @@ import {
   requestContentKey,
   requestLifecycle
 } from '../../../../shared/agent-session/requests/prompts/agent-request-lifecycle'
-import { readStructuredRequestObservations } from './structured-agent-request-observations'
+import {
+  readStructuredRequestObservations,
+  structuredRequestRevisionIdentity
+} from './structured-agent-request-observations'
 
 /** Caller serializes this conversation; repairs retain the same identity and require its revision. */
 export async function saveStructuredWorkRequest(
@@ -67,6 +70,17 @@ export async function saveStructuredWorkRequest(
     { fence, observedAt: at, turnScope: existing?.turnScope ?? { kind: 'thread' } }
   )
   const recorded = missing.length ? null : await journal.reads.item(itemId)
+  if (recorded) {
+    await journal.appendItem(
+      structuredRequestRevisionIdentity(itemId, recorded.revision),
+      {
+        kind: 'status',
+        presentation: 'work-request-saved',
+        text: JSON.stringify({ contentKey: requestContentKey(recorded) })
+      },
+      { fence, observedAt: at, turnScope: recorded.turnScope ?? { kind: 'thread' } }
+    )
+  }
   return {
     requestId,
     itemId,
@@ -80,7 +94,7 @@ export async function saveStructuredWorkRequest(
       ? {
           itemId,
           sessionId,
-          observedAt: recorded.observedAt,
+          observedAt: at,
           contentKey: requestContentKey(recorded),
           questions: journalRequestContent(recorded)?.questions ?? []
         }
