@@ -5,6 +5,7 @@ The maintained source separates request content, creation, renderer acknowledgem
 ## Application paths
 
 - `orca agent request create --input request.json --json` saves a self-contained operation, decision or linked follow-up in the current chat. All agents receive this route in the application's turn context. JSON fields are `kind`, `purpose`, `findings`, `operation`, and `choices: [{label, description}]`.
+- Save JSON in a separate tool call, then invoke only the direct creation command with a literal input path. This lets the harness apply its existing question checks before the application reads the file. Creation returns the saved questions, content identity and observation time. The state API supplies the actual recorded user-answer evidence; a harness must compare these facts rather than treating CLI success or a quoted reply as permission.
 - An incomplete request stays a draft and returns specific missing fields, a `requestId` and a revision. The same command repairs it with `requestId` and `expectedRevision`. An answered request is immutable.
 - A follow-up requires `followUpTo` (the previous `itemId`) and that request's display and answer evidence. Neither a different question nor an earlier refusal supplies this evidence.
 - `orca agent request state --request <itemId> --json` reads the saved state. `verify` additionally requires `--evidence <itemId>` for a subsequent user or completed-tool record. AI must assess that evidence before explicitly recording verification.

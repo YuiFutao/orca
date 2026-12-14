@@ -73,6 +73,7 @@ it('keeps a pending request and its display receipt across journal close and reo
       operation: 'Perform this operation.'
     })
     expect(draft.state).toBe('draft')
+    expect(draft.requestRecord).toBeNull()
     expect(draft.missing).toEqual(['purpose', 'findings', 'choices'])
     const repaired = await saveStructuredWorkRequest(reopened, 'chat', 1, {
       requestId: draft.requestId,
@@ -85,6 +86,17 @@ it('keeps a pending request and its display receipt across journal close and reo
     })
     expect(repaired.state).toBe('created')
     expect(repaired.itemId).toBe(draft.itemId)
+    expect(repaired.requestRecord?.questions).toEqual([
+      {
+        question:
+          'Verify the recording.\n\nConfiguration was checked.\n\nSelect the test button once.',
+        multiSelect: false,
+        options: [{ label: 'Done', description: 'AI verifies the stored result.' }]
+      }
+    ])
+    expect(repaired.requestRecord?.contentKey).toBe(
+      JSON.stringify(repaired.requestRecord?.questions)
+    )
     const followUp = await saveStructuredWorkRequest(reopened, 'chat', 1, {
       requestId: 'follow-up',
       kind: 'follow-up',

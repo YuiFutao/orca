@@ -6,7 +6,11 @@ import {
   workRequestQuestion,
   type WorkRequestDraft
 } from '../../../../shared/agent-session/requests/prompts/work-request-content'
-import { requestLifecycle } from '../../../../shared/agent-session/requests/prompts/agent-request-lifecycle'
+import {
+  journalRequestContent,
+  requestContentKey,
+  requestLifecycle
+} from '../../../../shared/agent-session/requests/prompts/agent-request-lifecycle'
 import { readAgentSessionHistoryFrame } from '../publication/history/agent-session-history-page'
 
 /** Caller serializes this conversation; repairs retain the same identity and require its revision. */
@@ -67,6 +71,7 @@ export async function saveStructuredWorkRequest(
         },
     { fence, observedAt: at, turnScope: existing?.turnScope ?? { kind: 'thread' } }
   )
+  const recorded = missing.length ? null : await journal.reads.item(itemId)
   return {
     requestId,
     itemId,
@@ -75,6 +80,15 @@ export async function saveStructuredWorkRequest(
     missing,
     display: 'unknown' as const,
     answered: false,
-    resultConfirmed: false
+    resultConfirmed: false,
+    requestRecord: recorded
+      ? {
+          itemId,
+          sessionId,
+          observedAt: recorded.observedAt,
+          contentKey: requestContentKey(recorded),
+          questions: journalRequestContent(recorded)?.questions ?? []
+        }
+      : null
   }
 }

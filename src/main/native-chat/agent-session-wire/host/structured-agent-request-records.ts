@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import {
   journalRequestContent,
   requestContentKey,
+  readRequestDeliveryEvent,
   requestLifecycle,
   REQUEST_DELIVERY_PRESENTATION,
   type RequestDeliveryEvent
@@ -47,8 +48,31 @@ export function createStructuredRequestRecords(context: () => RequestContext) {
         { sessionId, direction: 'tail', limit: 1000 },
         { scope: 'own-agent', acceptedUnopened: true }
       )
+      const contentKey = requestContentKey(item)
+      const answer = frame.result.page.items
+        .map(readRequestDeliveryEvent)
+        .findLast(
+          (event) =>
+            event?.requestId === itemId &&
+            event.contentKey === contentKey &&
+            event.event === 'answered'
+        )
+      const evidence = answer?.evidenceItemId
+        ? await journal.reads.item(answer.evidenceItemId)
+        : null
+      const answerEvidence =
+        evidence?.body.kind === 'message' && evidence.body.role === 'user'
+          ? {
+              itemId: evidence.itemId,
+              text: evidence.body.blocks
+                .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+                .join('\n')
+            }
+          : null
       return {
-        contentKey: requestContentKey(item),
+        observedAt: item.observedAt,
+        contentKey,
+        answerEvidence,
         lifecycle: requestLifecycle(item, frame.result.page.items),
         limited: frame.result.page.hasOlder
       }
