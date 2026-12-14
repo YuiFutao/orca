@@ -2,7 +2,8 @@ import { saveStructuredWorkRequest } from '../operations/structured-agent-work-r
 import type { WorkRequestDraft } from '../../../../shared/agent-session/requests/prompts/work-request-content'
 import {
   readStructuredRequestObservations,
-  readStructuredRequestSavedAt
+  readStructuredRequestSavedAt,
+  structuredRequestRevisionIdentity
 } from '../operations/structured-agent-request-observations'
 import { agentJournalItemKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
 import { createHash } from 'node:crypto'
@@ -18,6 +19,7 @@ import type {
   StructuredAgentSessionHostDeps,
   StructuredAgentSessionHostSession
 } from './structured-agent-session-host-types'
+import { askAnswerQuote } from '../../../../shared/native-chat/input/questions/native-chat-ask-answer'
 
 type RequestContext = {
   deps: Pick<StructuredAgentSessionHostDeps, 'store'>
@@ -106,10 +108,30 @@ export function createStructuredRequestRecords(context: () => RequestContext) {
           const evidence = observation.evidenceItemId
             ? await journal.reads.item(observation.evidenceItemId)
             : null
+          const saved = await journal.reads.item(
+            agentJournalItemKey(structuredRequestRevisionIdentity(itemId, item.revision))
+          )
+          const questions = journalRequestContent(item)?.questions ?? []
+          const text =
+            evidence?.body.kind === 'message'
+              ? evidence.body.blocks
+                  .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+                  .join('\n')
+              : ''
+          const matchesAnswer =
+            questions.length > 0 &&
+            questions.every((question) => {
+              const quote = askAnswerQuote(question)
+              return (
+                (text.startsWith(quote) || text.includes(`\n\n${quote}`)) &&
+                text.slice(text.indexOf(quote) + quote.length).trim().length > 0
+              )
+            })
           if (
             (observation.event === 'result-confirmed' && !answered) ||
             !evidence ||
-            evidence.sequence <= item.sequence ||
+            evidence.sequence <= (saved?.sequence ?? item.sequence) ||
+            (observation.event === 'answered' && saved !== null && !matchesAnswer) ||
             !(
               (observation.event === 'result-confirmed' &&
                 evidence.body.kind === 'tool-call' &&
