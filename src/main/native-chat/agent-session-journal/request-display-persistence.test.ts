@@ -107,6 +107,18 @@ it('keeps a pending request and its display receipt across journal close and reo
     expect(repaired.requestRecord?.contentKey).toBe(
       JSON.stringify(repaired.requestRecord?.questions)
     )
+    await reopened.appendItem(
+      { provider: 'orca', clientMessageId: 'clarification' },
+      { kind: 'message', role: 'user', blocks: [{ type: 'text', text: 'Explain the request.' }] },
+      { fence: 1, turnScope: { kind: 'thread' } }
+    )
+    expect((await reopened.reads.statusState(1)).summary.openAsyncQuestion?.itemId).toBe(
+      repaired.itemId
+    )
+    expect(
+      (await reopened.reads.statusState(1)).summary.openAsyncQuestion?.questions?.[0]?.options[0]
+        ?.label
+    ).toBe('Done')
     const followUp = await saveStructuredWorkRequest(reopened, 'chat', 1, {
       requestId: 'follow-up',
       kind: 'follow-up',
@@ -151,6 +163,7 @@ it('keeps a pending request and its display receipt across journal close and reo
     await reopened.close()
     const longConversation = await journals.open({ ...options, keptWriter: true })
     const retainedRequest = (await longConversation.reads.item(repaired.itemId))!
+    expect((await longConversation.reads.statusState(1)).summary.openAsyncQuestion).toBeUndefined()
     expect(await readStructuredRequestSavedAt(longConversation, retainedRequest)).toBe(
       repaired.requestRecord?.observedAt
     )

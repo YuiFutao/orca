@@ -14,6 +14,7 @@ import type { NativeChatMessage } from '../../native-chat/native-chat-types'
 import type { AgentSessionAwaitedQuestion } from '../agent-session-wire'
 import { normalizeOptionalMultilineField } from '../../agent-status/contracts/agent-status-field-normalization'
 import { AGENT_STATUS_ASSISTANT_MESSAGE_MAX_LENGTH } from '../../agent-status/contracts/agent-status-types'
+import { requestContentKey } from '../requests/prompts/agent-request-lifecycle'
 
 /** Rows the question rule reads: command entries never reach the agent, so they answer nothing. */
 export function isStructuredAgentSessionAsyncQuestionRow(item: AgentJournalRenderItem): boolean {
@@ -31,8 +32,7 @@ export function newestOpenStructuredAgentSessionAsyncQuestion(
     [],
     submissions
   )
-  const start = messages.findLastIndex(isDeliveredNativeChatUserMessage)
-  const open = scanPendingAsks(messages.slice(Math.max(start, 0))).contributors.at(-1)
+  const open = scanPendingAsks(messages).contributors.at(-1)
   if (!open) {
     return undefined
   }
@@ -40,7 +40,14 @@ export function newestOpenStructuredAgentSessionAsyncQuestion(
   const text = open.questions.map((question) => question.question).join('\n\n')
   return {
     itemId: open.sourceRowId,
-    text: normalizeOptionalMultilineField(text, AGENT_STATUS_ASSISTANT_MESSAGE_MAX_LENGTH) ?? ''
+    text: normalizeOptionalMultilineField(text, AGENT_STATUS_ASSISTANT_MESSAGE_MAX_LENGTH) ?? '',
+    ...(open.sourceRowId.startsWith('orca:work-request%3A')
+      ? {
+          questions: open.questions,
+          contentKey:
+            requestContentKey(items.find((item) => item.itemId === open.sourceRowId)!) ?? undefined
+        }
+      : {})
   }
 }
 
@@ -57,14 +64,18 @@ export function shownStructuredAgentSessionAsyncQuestions(
     awaiting?.text &&
     messages &&
     !messages.some(
-      (message) => message.id === awaiting.itemId || isDeliveredNativeChatUserMessage(message)
+      (message) =>
+        message.id === awaiting.itemId ||
+        (!awaiting.questions && isDeliveredNativeChatUserMessage(message))
     )
       ? [
           {
             sourceRowId: awaiting.itemId,
             callSlot: 0,
             timestamp: null,
-            questions: [{ question: awaiting.text, multiSelect: false, options: [] }],
+            questions: awaiting.questions ?? [
+              { question: awaiting.text, multiSelect: false, options: [] }
+            ],
             responseMode: 'message' as const
           }
         ]

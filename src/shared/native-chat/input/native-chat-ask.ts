@@ -133,8 +133,7 @@ export function extractPendingAsk(messages: readonly NativeChatMessage[]): AskPr
   return scan.blocking ?? aggregateAsyncQuestions(scan.contributors)
 }
 
-/** A structured chat's pending question from its messages: blocking ones arrive as journal
- *  prompts, so only those answered by an ordinary message are left to read here. */
+/** Blocking journal prompts are handled separately. */
 export function extractPendingMessageReplyAsk(
   messages: readonly NativeChatMessage[]
 ): AskPrompt | null {
@@ -150,21 +149,10 @@ export type AsyncQuestionContributor = {
   responseMode: 'message'
 }
 
-export type AsyncQuestionSourceScope =
-  | { kind: 'journal'; agent: string | null; sessionId: string | null; epoch: string | null }
-  | {
-      kind: 'transcript'
-      agent: string | null
-      sessionId: string | null
-      transcriptPath: string | null
-    }
-
-/** Shared source fields only; host/view routing still owns each local dismissal cache. */
-export function asyncQuestionSourceScope(source: AsyncQuestionSourceScope): string {
-  return source.kind === 'journal'
-    ? JSON.stringify(['journal', source.agent, source.sessionId, source.epoch])
-    : JSON.stringify(['transcript', source.agent, source.sessionId, source.transcriptPath])
-}
+export {
+  asyncQuestionSourceScope,
+  type AsyncQuestionSourceScope
+} from './questions/native-chat-async-question-scope'
 
 // Canonical rows survive provider renumbering; definition edits do not create a new occurrence.
 export function asyncQuestionOccurrenceId(
@@ -257,7 +245,9 @@ export function createPendingAskScanner(): {
   }
   const interrupt = (): void => {
     resetBlocking()
-    contributors = []
+    contributors = contributors.filter((item) =>
+      item.sourceRowId.startsWith('orca:work-request%3A')
+    )
     answerPending = false
     asyncCallIds.clear()
   }
@@ -272,7 +262,7 @@ export function createPendingAskScanner(): {
       answerPending = contributors.length > 0
     }
     for (const block of message.blocks) {
-      if (block.type === 'tool-call') {
+      if (block.type === 'tool-call' && !message.workRequestAnswered) {
         const parsed = QUESTION_TOOL_PARSERS.has(block.name)
           ? parseAskFromToolInput(block.name, block.input)
           : parseToolInput(block.name, block.input)

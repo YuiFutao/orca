@@ -11,6 +11,7 @@ import { isDeliveredNativeChatUserMessage } from '../../../shared/native-chat/in
 import type { AgentSessionAwaitedQuestion } from '../../../shared/agent-session/agent-session-wire'
 import type { JournalSqlStatusContext } from './journal-sql-status-context'
 import type { JournalStatusPosition } from './journal-status-items'
+import { requestLifecycle } from '../../../shared/agent-session/requests/prompts/agent-request-lifecycle'
 
 /** The shared rule over only the rows it needs: question rows newest first from their index, and
  *  the person's messages after each, until one is open or a delivered message answers the rest.
@@ -22,10 +23,30 @@ export function readJournalSqlOpenAsyncQuestion(
   let later: AgentJournalRenderItem[] = []
   const submissions: AgentJournalSubmission[] = []
   let before: JournalStatusPosition | undefined
+  let ordinaryAnswered = false
   for (const candidate of state.select({ kind: 'async-question-candidates', floor })) {
     const question = state.displayed(candidate.item.itemId)
     // Skip prose rows that only mention the tool name before querying person messages after them.
     if (!question || !newestOpenStructuredAgentSessionAsyncQuestion([question], [])) {
+      continue
+    }
+    if (question.itemId.startsWith('orca:work-request%3A')) {
+      const rows = state.scope.db
+        .prepare(`SELECT item_id FROM journal_items INDEXED BY journal_items_kind
+          WHERE session_id=? AND epoch=? AND hidden=0 AND kind='status'
+            AND instr(payload_json,?)>0 ORDER BY ordinal`)
+        .all(...state.scope.prefix, question.itemId)
+      const observations = rows.flatMap((row) => {
+        state.scope.examined(row)
+        const item = state.displayed(String(row.item_id))
+        return item ? [item] : []
+      })
+      if (!requestLifecycle(question, observations)?.answered) {
+        return newestOpenStructuredAgentSessionAsyncQuestion([question], [])
+      }
+      continue
+    }
+    if (ordinaryAnswered) {
       continue
     }
     const after = candidate.position
@@ -49,12 +70,16 @@ export function readJournalSqlOpenAsyncQuestion(
         submission ? [submission] : []
       )
       if (message && isDeliveredNativeChatUserMessage(message)) {
-        return undefined
+        ordinaryAnswered = true
+        break
       }
       segment.push(displayed)
       if (submission) {
         submissions.push(submission)
       }
+    }
+    if (ordinaryAnswered) {
+      continue
     }
     later = [...segment, ...later]
     before = after

@@ -250,6 +250,8 @@ export type NativeChatMessage = AgentJournalProducerLinkage & {
   goalCheckAnswer?: true
   /** The journal revision a structured row was saved at: a save bumps it, live text keeps it. */
   journalRevision?: number
+  /** A managed request has matching saved answer evidence; unrelated messages never answer it. */
+  workRequestAnswered?: true
   /** Stable dedup/list identity across re-reads and appends. */
   id: string
   role: NativeChatRole

@@ -113,7 +113,7 @@ export function NativeChatStructuredAsyncQuestion({
         }
       })
     )
-    return delivery.items.flatMap((item) => {
+    const addresses = delivery.items.flatMap((item) => {
       const contentKey = rowIds.has(item.itemId) ? requestContentKey(item) : null
       return contentKey
         ? [
@@ -126,7 +126,21 @@ export function NativeChatStructuredAsyncQuestion({
           ]
         : []
     })
-  }, [delivery, prompt])
+    const awaiting = skip?.awaiting
+    if (
+      awaiting?.contentKey &&
+      rowIds.has(awaiting.itemId) &&
+      !addresses.some((address) => address.itemId === awaiting.itemId)
+    ) {
+      addresses.push({
+        target: delivery.target,
+        sessionId: delivery.sessionId,
+        itemId: awaiting.itemId,
+        contentKey: awaiting.contentKey
+      })
+    }
+    return addresses
+  }, [delivery, prompt, skip?.awaiting])
   if (!prompt) {
     return null
   }

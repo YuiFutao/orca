@@ -47,6 +47,7 @@ import {
   agentSessionCurrentContextRows
 } from '../conversation-context/agent-session-context-clear'
 import { nativeChatStatusTurnOutcome } from '../../native-chat/transcript/continuation/native-chat-orca-stop-cut'
+import { requestLifecycle } from '../requests/prompts/agent-request-lifecycle'
 
 /** Anchor truncation markers at the end so body lookalikes remain content. */
 const BOUNDED_TEXT_MARKERS = [
@@ -88,7 +89,11 @@ export function projectStructuredItemsToNativeChat(
   items.forEach((item) => {
     const projected = projectStructuredItemToNativeChat(item)
     if (projected) {
-      messages.push(projected)
+      messages.push(
+        item.itemId.startsWith('orca:work-request%3A') && requestLifecycle(item, items)?.answered
+          ? { ...projected, workRequestAnswered: true }
+          : projected
+      )
     }
   })
   return messages
@@ -99,7 +104,9 @@ export function projectStructuredItemToNativeChat(
 ): NativeChatMessage | null {
   if (
     item.body.kind === 'status' &&
-    ['request-delivery', 'work-request-draft'].includes(item.body.presentation ?? '')
+    ['request-delivery', 'work-request-draft', 'work-request-saved'].includes(
+      item.body.presentation ?? ''
+    )
   ) {
     return null
   }
