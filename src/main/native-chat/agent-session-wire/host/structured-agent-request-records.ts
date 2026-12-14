@@ -1,6 +1,6 @@
 import { saveStructuredWorkRequest } from '../operations/structured-agent-work-request'
 import type { WorkRequestDraft } from '../../../../shared/agent-session/requests/prompts/work-request-content'
-import { readAgentSessionHistoryFrame } from '../publication/history/agent-session-history-page'
+import { readStructuredRequestObservations } from '../operations/structured-agent-request-observations'
 import { agentJournalItemKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
 import { createHash } from 'node:crypto'
 import {
@@ -43,13 +43,9 @@ export function createStructuredRequestRecords(context: () => RequestContext) {
       if (!item) {
         return null
       }
-      const frame = await readAgentSessionHistoryFrame(
-        journal,
-        { sessionId, direction: 'tail', limit: 1000 },
-        { scope: 'own-agent', acceptedUnopened: true }
-      )
+      const observations = await readStructuredRequestObservations(journal, item)
       const contentKey = requestContentKey(item)
-      const answer = frame.result.page.items
+      const answer = observations
         .map(readRequestDeliveryEvent)
         .findLast(
           (event) =>
@@ -73,8 +69,8 @@ export function createStructuredRequestRecords(context: () => RequestContext) {
         observedAt: item.observedAt,
         contentKey,
         answerEvidence,
-        lifecycle: requestLifecycle(item, frame.result.page.items),
-        limited: frame.result.page.hasOlder
+        lifecycle: requestLifecycle(item, observations),
+        limited: false
       }
     },
     recordRequestObservation: async (
@@ -100,12 +96,9 @@ export function createStructuredRequestRecords(context: () => RequestContext) {
         if (observation.event === 'result-confirmed' || observation.event === 'answered') {
           let answered = journalRequestContent(item)?.answered === true
           if (observation.event === 'result-confirmed' && !answered) {
-            const frame = await readAgentSessionHistoryFrame(
-              journal,
-              { sessionId, direction: 'tail', limit: 1000 },
-              { scope: 'own-agent', acceptedUnopened: true }
-            )
-            answered = requestLifecycle(item, frame.result.page.items)?.answered === true
+            answered =
+              requestLifecycle(item, await readStructuredRequestObservations(journal, item))
+                ?.answered === true
           }
           const evidence = observation.evidenceItemId
             ? await journal.reads.item(observation.evidenceItemId)

@@ -1,4 +1,5 @@
 import { saveStructuredWorkRequest } from '../agent-session-wire/operations/structured-agent-work-request'
+import { readStructuredRequestObservations } from '../agent-session-wire/operations/structured-agent-request-observations'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -108,6 +109,72 @@ it('keeps a pending request and its display receipt across journal close and reo
     })
     expect(followUp.state).toBe('draft')
     expect(followUp.missing).toContain('followUpTo.displayed-and-answered')
+    const answeredRequest = (await reopened.reads.item(repaired.itemId))!
+    const evidence = await reopened.appendItem(
+      { provider: 'orca', clientMessageId: 'actual-answer' },
+      { kind: 'message', role: 'user', blocks: [{ type: 'text', text: 'Done' }] },
+      { fence: 1, turnScope: { kind: 'thread' } }
+    )
+    for (const event of ['displayed', 'answered', 'result-confirmed'] as const) {
+      await reopened.appendItem(
+        { provider: 'orca', clientMessageId: `delivery-${event}` },
+        {
+          kind: 'status',
+          presentation: REQUEST_DELIVERY_PRESENTATION,
+          text: JSON.stringify({
+            requestId: repaired.itemId,
+            contentKey: requestContentKey(answeredRequest),
+            event,
+            at: 20,
+            evidenceItemId: evidence.itemId
+          })
+        },
+        { fence: 1, turnScope: { kind: 'thread' } }
+      )
+    }
+    for (let index = 0; index < 1005; index++) {
+      await reopened.appendItem(
+        { provider: 'orca', clientMessageId: `later-${index}` },
+        { kind: 'status', text: 'Later activity.' },
+        { fence: 1, turnScope: { kind: 'thread' } }
+      )
+    }
+    await reopened.close()
+    const longConversation = await journals.open({ ...options, keptWriter: true })
+    const retainedRequest = (await longConversation.reads.item(repaired.itemId))!
+    expect(
+      requestLifecycle(
+        retainedRequest,
+        await readStructuredRequestObservations(longConversation, retainedRequest)
+      )
+    ).toEqual({
+      requestId: repaired.itemId,
+      created: true,
+      display: 'displayed',
+      answered: true,
+      resultConfirmed: true
+    })
+    await expect(
+      saveStructuredWorkRequest(longConversation, 'chat', 1, {
+        requestId: repaired.requestId,
+        expectedRevision: repaired.revision,
+        kind: 'operation',
+        purpose: 'Changed after answering.',
+        findings: 'Original answer must remain binding.',
+        operation: 'Select again.',
+        choices: [{ label: 'Done', description: 'Continue.' }]
+      })
+    ).rejects.toThrow('An answered request is immutable')
+    const linked = await saveStructuredWorkRequest(longConversation, 'chat', 1, {
+      requestId: 'long-follow-up',
+      kind: 'follow-up',
+      purpose: 'Check the recorded outcome.',
+      findings: 'The parent has display and answer evidence.',
+      operation: 'Select the result.',
+      choices: [{ label: 'Done', description: 'Continue.' }],
+      followUpTo: repaired.itemId
+    })
+    expect(linked.state).toBe('created')
   } finally {
     await journals.closeAll()
     await rm(root, { recursive: true, force: true })

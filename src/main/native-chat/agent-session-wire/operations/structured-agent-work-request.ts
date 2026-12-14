@@ -11,7 +11,7 @@ import {
   requestContentKey,
   requestLifecycle
 } from '../../../../shared/agent-session/requests/prompts/agent-request-lifecycle'
-import { readAgentSessionHistoryFrame } from '../publication/history/agent-session-history-page'
+import { readStructuredRequestObservations } from './structured-agent-request-observations'
 
 /** Caller serializes this conversation; repairs retain the same identity and require its revision. */
 export async function saveStructuredWorkRequest(
@@ -27,23 +27,18 @@ export async function saveStructuredWorkRequest(
   if (existing && existing.revision !== draft.expectedRevision) {
     throw new Error(`Repair this same request with expectedRevision=${existing.revision}.`)
   }
-  const history = await readAgentSessionHistoryFrame(
-    journal,
-    { sessionId, direction: 'tail', limit: 1000 },
-    { scope: 'own-agent', acceptedUnopened: true }
-  )
-  if (existing && requestLifecycle(existing, history.result.page.items)?.answered) {
+  if (
+    existing &&
+    requestLifecycle(existing, await readStructuredRequestObservations(journal, existing))?.answered
+  ) {
     throw new Error('An answered request is immutable. Create a linked follow-up instead.')
   }
   const missing = missingWorkRequestFields(draft)
   if (draft.kind === 'follow-up' && draft.followUpTo) {
     const previous = await journal.reads.item(draft.followUpTo)
-    const frame = await readAgentSessionHistoryFrame(
-      journal,
-      { sessionId, direction: 'tail', limit: 1000 },
-      { scope: 'own-agent', acceptedUnopened: true }
-    )
-    const state = previous ? requestLifecycle(previous, frame.result.page.items) : null
+    const state = previous
+      ? requestLifecycle(previous, await readStructuredRequestObservations(journal, previous))
+      : null
     if (!state || state.display !== 'displayed' || !state.answered) {
       missing.push('followUpTo.displayed-and-answered')
     }
